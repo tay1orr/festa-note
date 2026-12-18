@@ -1,5 +1,5 @@
 // 교실 앞 화면(전자칠판 · 빔프로젝터): 눈 오는 크리스마스 이브의 건물. 글이 하나 올라올 때마다 창 하나에 불이 켜진다.
-// 건물은 늘 통째로 보이고, 창이 두세 개씩 제자리에서 앞으로 나왔다 들어간다. 새 글이 먼저, 그다음은 덜 나온 글부터 골고루.
+// 건물은 늘 통째로 보이고, 창이 두세 개씩 제자리에서 앞으로 나왔다 들어간다. 새 글이 먼저, 그다음은 바퀴를 돌듯 모든 글이 한 번씩.
 // 한가하면 카메라가 한 창으로 다가가 쓴 순서대로 다시 보여 준다. 카메라는 층마다 내려가 눈 쌓인 거리까지 갔다가 지붕까지 올라온다.
 import { renderStory, replay } from './story.js';
 import { store } from './store.js';
@@ -33,8 +33,8 @@ export function mountWall(root, { qr }) {
   root.innerHTML = `
     <div class="stage">
       <div class="view"><div class="build"></div><div class="shade"></div></div>
-      <div class="pops"></div>
       <div class="sleigh" hidden><div><img src="img/sleigh.webp" alt=""><i></i><i></i></div></div>
+      <div class="pops"></div>
       <div class="focus"></div>
     </div>
     <canvas class="snow"></canvas>
@@ -49,12 +49,17 @@ export function mountWall(root, { qr }) {
   const build = $('.build'), shade = $('.shade'), focus = $('.focus'), layer = $('.pops');
   let g = null, skin = null, laying = 0, era = 0;            // era 는 건물을 새로 지을 때마다 늘어난다. 하던 움직임은 그때 그만둔다
   let floors = [], roof = null, street = null, cur = null, dir = 1;
-  let wake = null, cut = false, want = null, step = 0, shown = null;
+  let wake = null, cut = false, want = null, step = 0, shown = null, zoomAt = -Infinity;
   const queue = [], fresh = [], came = [], seen = new Map(), pops = new Map();      // fresh 켜졌지만 아직 앞으로 못 나온 새 글 · came 새 글이 온 때 · pops 앞에 나와 있는 창
   const get = id => store.all().find(p => p.id === id);
   const wins = () => floors.flatMap(s => s.wins);
   const here = s => s.wins.filter(w => w.dataset.on && w.dataset.id !== 'demo');
   const times = w => seen.get(w.dataset.id) ?? 0, count = id => seen.set(id, (seen.get(id) ?? 0) + 1);
+  // 모든 글이 한 번씩 나와야 다음 바퀴로 넘어간다. 새로 온 글은 지금 바퀴부터 함께 센다(먼저 온 글을 따라잡느라 되풀이해 나오지 않게)
+  const low = ids => Math.min(...ids.filter(id => seen.has(id)).map(id => seen.get(id))), lap = () => low(floors.flatMap(here).map(w => w.dataset.id));
+  const join = (id, m) => seen.set(id, Math.max(seen.get(id) ?? 0, Number.isFinite(m) ? m : 0));
+  const news = s => here(s).filter(w => !pops.has(w) && fresh.includes(w.dataset.id)).sort((a, b) => fresh.indexOf(a.dataset.id) - fresh.indexOf(b.dataset.id));
+  const due = s => { const m = lap(); return here(s).filter(w => times(w) <= m && !pops.has(w) && !fresh.includes(w.dataset.id)).map(w => [Math.random(), w]).sort((a, b) => a[0] - b[0]).map(a => a[1]); };
   const rushing = () => { while (came.length && performance.now() - came[0] > 30000 * PACE) came.shift(); return fresh.length > 1 || came.length > 2; };      // 학생이 몰리는 중인가
 
   /* ---------- 왼쪽 칸 ---------- */
@@ -141,6 +146,8 @@ export function mountWall(root, { qr }) {
     shown = null;
     floors = [section(0)];
     [roof, street] = [scene('roof'), scene('street')];
+    const on = store.all().filter(p => p.st === 'on').map(p => p.id), m = low(on);
+    on.forEach(id => join(id, m));
     for (const p of store.all()) if (p.st !== 'off') enter(empty(), p);
     cur = floors[clamp(at, 0, floors.length - 1)];
     cur.el.hidden = false;
@@ -260,12 +267,8 @@ export function mountWall(root, { qr }) {
     })();
   }
   const settle = now => { if (now) pops.forEach(p => p.close()); return Promise.all([...pops.values()].map(p => p.done)); };
-  // 다음에 나올 창: 새 글이 먼저지만 자리 하나는 먼저 쓴 글 몫으로 남긴다. 먼저 쓴 글은 덜 나온 것부터
-  function pick(s) {
-    const on = here(s).filter(w => !pops.has(w)), news = on.filter(w => fresh.includes(w.dataset.id)), old = on.filter(w => !news.includes(w));
-    const order = news.length && [...pops.values()].filter(p => p.isNew).length < 2 ? news.sort((a, b) => fresh.indexOf(a.dataset.id) - fresh.indexOf(b.dataset.id)) : old.map(w => [times(w), Math.random(), w]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(a => a[2]);
-    return order.find(fits);
-  }
+  // 다음에 나올 창: 새 글이 먼저지만 자리 하나는 먼저 쓴 글 몫으로 남긴다. 먼저 쓴 글은 이번 바퀴에 아직 안 나온 것만
+  const pick = s => ([...pops.values()].filter(p => p.isNew).length < 2 ? [...news(s), ...due(s)] : [...due(s), ...news(s)]).find(fits);
 
   /* ---------- 새 글 ---------- */
   // 지금 보이는 층에 자리를 잡는다. 빈 창이 없으면 가장 많이 나온 글을 다른 층으로 옮기고 그 창을 쓴다
@@ -284,6 +287,7 @@ export function mountWall(root, { qr }) {
       if (p?.st !== 'on' || was?.dataset.on) continue;
       if (was && home(was) !== s) leave(was);
       const win = was && home(was) === s ? was : seat(s);
+      join(p.id, lap());
       enter(win, p);
       const on = flick(win);
       came.push(performance.now());
@@ -309,30 +313,31 @@ export function mountWall(root, { qr }) {
   }
 
   /* ---------- 하루 내내 도는 차례 ---------- */
-  // 한 층에 머무는 동안: 창들이 번갈아 앞으로 나오고, 한가하면 가운데쯤 한 번 다가간다
+  // 한 층에 머무는 동안: 이번 바퀴에 아직 안 나온 창들이 번갈아 앞으로 나오고, 한가하면 이따금 한 창으로 다가간다. 다 나온 층은 잠깐 보고 지나간다
   async function stay(s) {
-    const mine = era, t0 = performance.now(), n = floors.length, span = n < 2 ? 34000 : n < 4 ? 26000 : n < 8 ? 19000 : 14000, off = () => mine !== era || want || step;
-    let next = t0 + 900 * PACE, zoomed = false;
+    const mine = era, t0 = performance.now(), off = () => mine !== era || want || step;
+    let next = t0 + 900 * PACE;
     while (!off()) {
       if (queue.length) { await light(s); continue; }
-      const now = performance.now(), past = (now - t0) / PACE, few = here(s).length < 3;
-      if (past > span && !fresh.length) break;
-      if (few && here(s).length) {                              // 두어 개뿐이면 하나씩 다가가 보여 준다
+      const now = performance.now(), past = (now - t0) / PACE, n = floors.length, on = here(s), left = due(s);
+      if (!news(s).length && (past > 40000 || !on.length || (n > 1 && past > 7000 && !left.length))) break;
+      if (n < 2 && on.length < 3) {                             // 온 글이 두어 개뿐이면 하나씩 다가가 보여 준다
         await hold(T.wide);
         if (off() || queue.length) continue;
-        await close(here(s).sort((a, b) => times(a) - times(b))[0]);
+        await close(on.sort((a, b) => times(a) - times(b))[0]);
         continue;
       }
-      if (!zoomed && past > span * .5 && !rushing()) {
-        zoomed = true;
+      if (left.length && past > 12000 && !rushing() && now - zoomAt > (30000 + 10000 * n) * PACE) {      // 글이 많을수록 드물게
         await settle();
         if (off() || queue.length) continue;
         await nap(700);
-        await close(here(s).map(w => [times(w), Math.random(), w]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0][2]);
-        next = performance.now() + 1300 * PACE;
+        const win = due(s)[0];
+        if (win) await close(win);
+        zoomAt = performance.now();
+        next = zoomAt + 1300 * PACE;
         continue;
       }
-      const more = rushing() || n > 3;                          // 몰리거나 층이 많으면 한 번에 세 창까지
+      const more = rushing() || n > 2;                          // 몰리거나 층이 많으면 한 번에 세 창까지
       if (pops.size < (more ? 3 : 2) && now >= next) {
         const win = pick(s);
         if (win) pop(win);
@@ -393,6 +398,7 @@ export function mountWall(root, { qr }) {
     const win = wins().find(w => w.dataset.id === p.id);
     if (p.st === 'wait') { if (!win) enter(empty(), p); return; }
     if (!win) return;
+    if (fresh.includes(p.id)) fresh.splice(fresh.indexOf(p.id), 1);
     pops.get(win)?.close();                                   // 가린 글: 나와 있으면 거두고, 창을 끈다
     leave(win);
     if (home(win) === cur) paint(cur);
