@@ -20,7 +20,7 @@ h1,h2,p{margin:0}
 .it .word svg{display:block;filter:drop-shadow(0 1cqw 1cqw #00000038)}
 .t{width:max-content;max-width:90cqw;letter-spacing:-.015em;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
 .t span.fill{-webkit-box-decoration-break:clone;box-decoration-break:clone;padding:.06em .34em .1em;border-radius:.26em}
-.story .who{position:absolute;left:5cqw;bottom:4.4cqw;font:600 4.7cqw/1 var(--ui);letter-spacing:-.01em;opacity:.95}
+.story .who{position:absolute;left:5cqw;bottom:4.4cqw;font:600 min(4.7cqw,90cqw/var(--w,6))/1 var(--ui);white-space:nowrap;letter-spacing:-.01em;opacity:.95}
 
 /* ───────── 학생 휴대폰 ───────── */
 .app{position:relative;height:100%;background:#000;color:#fff;overflow:hidden;container-type:size;font:400 16px/1.45 var(--ui);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
@@ -122,7 +122,8 @@ h1,h2,p{margin:0}
 
 /* ───────── 교실 앞 화면 ───────── */
 .wall{position:relative;width:100%;height:100%;overflow:hidden;background:#0c1626 url(img/sky.webp) 0 0/var(--rail) 100% no-repeat;color:#fff;font-family:var(--ui)}
-.wall .stage{position:absolute;left:var(--rail);right:0;top:0;bottom:0;overflow:hidden;background:#090e18}
+.wall .stage{position:absolute;left:var(--rail);right:0;top:0;bottom:0}
+.wall .view{position:absolute;inset:0;overflow:hidden;background:#090e18}
 .wall .build{position:absolute;inset:0;transform-origin:0 0;will-change:transform}
 .wall .sec{position:absolute;inset:0;overflow:hidden}.wall .sec.near{overflow:visible}
 .wall .win{position:absolute;overflow:hidden;background:#0c1322}
@@ -131,30 +132,39 @@ h1,h2,p{margin:0}
 .wall .win[data-on]{cursor:pointer}
 .wall .win .story,.wall .focus .story{position:absolute;aspect-ratio:auto;isolation:isolate}
 .wall .win .story{inset:0;width:100%;height:100%}
-.wall .win .who{z-index:1;font-size:7.8cqw;color:#fff;opacity:1;text-shadow:0 0 1.6cqw #02050c80}
+.wall .win .who{z-index:1;font-size:min(8cqw,90cqw/var(--w,6));color:#fff;opacity:1;text-shadow:0 0 1.6cqw #02050c80}
 .wall .win .story::after{content:"";position:absolute;inset:80% 0 0;background:linear-gradient(#02050c00,#02050ca6)}
 .wall .wait .story{opacity:.34}
 .wall .wait::after{content:"확인 중";position:absolute;inset:0;display:grid;place-items:center;font-weight:600;font-size:calc(var(--u)*24);opacity:.85}
 .wall .face{position:absolute;left:0;top:calc(var(--out)*-1);width:100%;height:calc(100% + var(--out)*2);pointer-events:none}
+.wall .bulbs{position:absolute;left:0;top:calc(var(--out)*-1);width:100%;height:calc(100% + var(--out)*2);background-size:100% 100%;pointer-events:none;animation:twinkle 3.7s ease-in-out infinite alternate}
+.wall .bulbs+.bulbs{animation-duration:4.9s;animation-delay:-2.2s}.wall .bulbs+.bulbs+.bulbs{animation-duration:6.1s;animation-delay:-4.1s}
+@keyframes twinkle{from{opacity:.45}to{opacity:1}}
 .wall .shade{position:absolute;opacity:0;pointer-events:none;box-shadow:inset 0 0 calc(var(--u)*150) calc(var(--u)*1500) #02050cd9}
-.wall .focus{position:absolute;inset:0;pointer-events:none}
+.wall .focus{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.wall .sleigh{position:absolute;left:0;top:0;width:calc(var(--u)*400);pointer-events:none}
+.wall .sleigh div{animation:sway 1.15s ease-in-out infinite alternate}.wall .sleigh img{display:block;width:100%}
+@keyframes sway{from{transform:rotate(1.2deg)}to{transform:translateY(calc(var(--u)*6)) rotate(-1.4deg)}}
+.wall .sleigh i{position:absolute;left:97.6%;top:13%;width:calc(var(--u)*30);height:calc(var(--u)*30);translate:-50% -50%;background:radial-gradient(closest-side,#ff8a7a,#ff3020d9 22%,#ff2a1a00)}
+.wall .sleigh i+i{left:2.7%;top:84%;width:calc(var(--u)*54);height:calc(var(--u)*54);background:radial-gradient(closest-side,#ffe2b0,#ffb04ab3 26%,#ff9a3000)}
 .wall .focus:not(:empty){pointer-events:auto;cursor:pointer}
 .wall .focus .story{box-shadow:0 0 calc(var(--u)*90) #0008}
 .wall .say{position:absolute;top:50%;translate:0 -54%;letter-spacing:-.03em;text-shadow:0 2px 24px #0009}
 .wall .say::before{content:"";position:absolute;z-index:-1;inset:calc(var(--u)*-190) calc(var(--u)*-120);background:radial-gradient(closest-side,#02050ceb 34%,#02050c00)}
+.wall .say i{display:block;font-style:normal;font-weight:600;font-size:calc(var(--u)*46);line-height:1.2;letter-spacing:.01em;opacity:.86}.wall .say i:empty{display:none}
 .wall .say b{display:block;font-weight:800;font-size:var(--s);line-height:1.18;white-space:pre-line}
 .wall .say span{display:block;font-weight:500;font-size:calc(var(--u)*34);line-height:1.4;margin-top:calc(var(--u)*14);opacity:.86}
 .wall .snow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .wall .rail{position:absolute;left:0;top:0;bottom:0;width:var(--rail);padding:calc(var(--u)*44) calc(var(--u)*40);display:flex;flex-direction:column}
 .wall .rail h2{font-weight:800;line-height:1.14;letter-spacing:-.04em;white-space:pre-line}
 .wall .roll{position:relative;flex:1;min-height:0;overflow:hidden;margin:calc(var(--u)*18) calc(var(--u)*-14) calc(var(--u)*20) 0;-webkit-mask:linear-gradient(#0000,#000 17%,#000 84%,#0000);mask:linear-gradient(#0000,#000 17%,#000 84%,#0000)}
-.wall .cb{position:absolute;left:0;right:0;top:0;display:grid;grid-template-columns:44% 1fr;column-gap:calc(var(--u)*30);will-change:transform;visibility:hidden}
+.wall .cb{position:absolute;left:0;right:0;top:0;display:grid;grid-template-columns:39% 1fr;column-gap:calc(var(--u)*26);will-change:transform;visibility:hidden}
 .wall .ctag{align-self:start;text-align:right;font-weight:700;font-size:calc(var(--u)*29);line-height:1.32;letter-spacing:-.025em;will-change:transform}
 .wall .ctag small{display:block;font-weight:500;font-size:calc(var(--u)*22);opacity:.66}
+.wall .ctag em{display:block;font-style:normal;font-weight:500;font-size:calc(var(--u)*22);margin-top:calc(var(--u)*7);opacity:.82}
 .wall .cnames{display:grid;font-weight:500;font-size:calc(var(--u)*33);letter-spacing:.015em}
 .wall .cnames span{height:calc(var(--u)*56);line-height:calc(var(--u)*38);white-space:nowrap}
-.wall .two{grid-template-columns:36% 1fr}.wall .two .cnames{grid-template-columns:1fr 1fr;font-size:calc(var(--u)*27)}
-.wall .two .cnames span{height:calc(var(--u)*46)}
+.wall .cnames i{display:inline-block;margin-right:calc(var(--u)*13);font-style:normal;font-size:calc(var(--u)*24);font-variant-numeric:tabular-nums;letter-spacing:0;opacity:.66}
 .wall .how{font-weight:700;font-size:calc(var(--u)*33);line-height:1.36;letter-spacing:-.03em}
 .wall .in{display:flex;align-items:flex-end;justify-content:space-between;gap:calc(var(--u)*18);margin-top:calc(var(--u)*18)}
 .wall .rail .qr{flex:none;width:calc(var(--u)*262);padding:calc(var(--u)*20);background:#fff;color:#000;border-radius:calc(var(--u)*5)}

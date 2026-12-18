@@ -9,8 +9,8 @@ export function mountCheck(root) {
     <div class="ctop"><h1>확인하는 화면</h1><label class="sw"><input type="checkbox" id="c-hold"><i></i>확인한 글만 보이기</label></div>
     <form class="ct"><label for="c-title">앞 화면 제목</label><input id="c-title" maxlength="24" autocomplete="off"><button>바꾸기</button></form>
     <details class="cc"><summary>앞 화면에 올라가는 명단<span></span></summary><form>
-      <textarea rows="9" spellcheck="false" aria-label="명단" placeholder="컴파일러(코딩반)&#10;김하늘&#10;이서준&#10;&#10;AI융합탐구반&#10;박지우"></textarea>
-      <p>첫 줄에 반 이름, 그 아래에 이름을 적어 주세요. 반과 반 사이는 한 줄 띄웁니다. 엑셀에서 붙여 넣어도 되고, 학번은 저절로 빠집니다.</p>
+      <textarea rows="9" spellcheck="false" aria-label="명단" placeholder="컴파일러(코딩반)&#10;홍길동 선생님&#10;10312 김하늘&#10;20718 이서준&#10;&#10;AI융합탐구반&#10;10425 박지우"></textarea>
+      <p>첫 줄에 반 이름, 그 아래에 학번과 이름을 적어 주세요. '홍길동 선생님'처럼 적은 줄은 반 이름 아래에 나옵니다. 반과 반 사이는 한 줄 띄웁니다.</p>
       <button>명단 바꾸기</button></form></details>
     <p class="state">불러오는 중이에요</p>
     <div class="clist"></div>`;
@@ -59,7 +59,7 @@ export function mountCheck(root) {
   };
   $('.cc form').onsubmit = async e => {
     e.preventDefault();
-    const b = $('.cc button'), credits = area.value.split('\n').map(l => l.replace(/\d{4,}/g, ' ').replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    const b = $('.cc button'), credits = area.value.split('\n').map(l => l.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
     area.blur();
     b.disabled = true;
     if (await store.set({ credits })) { say('앞 화면 명단을 바꿨어요'); setTimeout(count, 2500); } else failed();

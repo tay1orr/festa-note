@@ -8,7 +8,7 @@ import { mountSnow } from './snow.js';
 import { FAN } from './fan.js';
 
 const PACE = 1;                                             // 확인할 때만 줄여서 빨리 돌린다
-const ROWS = 3, ROOMS = 14;
+const ROWS = 3, ROOMS = 21;
 const T = { wide: 4200, look: 3600, near: 1400, back: 1200, floor: 2100, lamp: 900, burst: 230, dark: 1500 };
 const GLIDE = 'cubic-bezier(.62,0,.16,1)';
 
@@ -29,7 +29,7 @@ function shuffle(n, seed) {
 export function mountWall(root, { qr }) {
   root.className = 'wall';
   root.innerHTML = `
-    <div class="stage"><div class="build"></div><div class="shade"></div><div class="focus"></div></div>
+    <div class="stage"><div class="view"><div class="build"></div><div class="shade"></div></div><div class="sleigh" hidden><div><img src="img/sleigh.webp" alt=""><i></i><i></i></div></div><div class="focus"></div></div>
     <canvas class="snow"></canvas>
     <aside class="rail">
       <h2></h2>
@@ -62,7 +62,8 @@ export function mountWall(root, { qr }) {
     const u = h / 1080, f = Math.round(9 * u), ledge = Math.round(27 * u), bayH = h / ROWS - ledge, bayW = Math.round((bayH - 2 * f) * 7 / 12 + 2 * f), pillar = Math.round(34 * u);
     const cols = Math.max(2, Math.floor((w * .79 - pillar) / bayW));
     const G = { w: pillar + cols * bayW, h, u, f, ledge, bayW, bayH, pillar, cols, rows: ROWS, out: Math.round(64 * u) }, s = await facade(G);
-    if (mine !== laying) return;
+    if (mine !== laying) return s.lamps.forEach(URL.revokeObjectURL);
+    skin?.lamps.forEach(URL.revokeObjectURL);
     [g, skin] = [G, s];
     for (const [k, v] of Object.entries({ '--u': u, '--rail': w - g.w, '--out': g.out })) root.style.setProperty(k, v + 'px');
     head();
@@ -78,7 +79,7 @@ export function mountWall(root, { qr }) {
       return win;
     });
     const face = sheet();
-    el.append(...wins, face);
+    el.append(...wins, face, ...skin.lamps.map(url => { const e = div('bulbs'); e.style.backgroundImage = `url(${url})`; return e; }));
     el.hidden = true;
     build.append(el);
     return { el, wins, face, order: [first, ...shuffle(per, no + 1).filter(i => i !== first)] };      // 첫 글은 가운데 창에
@@ -148,7 +149,7 @@ export function mountWall(root, { qr }) {
   async function flick(win) {
     const s = home(win), next = sheet(), o = [0, .75, .08, .55, .2, 1, .82, 1], at = [0, .08, .16, .3, .4, .56, .72, 1], k = o.map((opacity, i) => ({ opacity, offset: at[i] }));
     paint(s, next);                                          // 이 창까지 켜진 겉면을 위에 겹쳐 함께 깜빡인 뒤 바꿔 끼운다
-    s.el.append(next);
+    s.face.after(next);
     tally();
     await Promise.all([anim(win.querySelector('.story'), k, T.lamp, 'linear', { fill: 'backwards' }), anim(next, k, T.lamp, 'linear')]);
     if (!s.el.isConnected) return;
@@ -156,7 +157,7 @@ export function mountWall(root, { qr }) {
     if (last === next) { s.el.querySelectorAll('.face').forEach(f => f !== next && f.remove()); s.face = next; still(next); }
   }
   // 한 창으로 다가가 쓴 순서대로 다시 보여 주고 물러난다
-  async function near(win, p, name, note) {
+  async function near(win, p, name, note, no = '') {
     const mine = era, s = home(win), { w: W, h: H, u } = g;
     if (s !== pages[cur]) await go(pages.indexOf(s));
     if (mine !== era) return;
@@ -171,15 +172,15 @@ export function mountWall(root, { qr }) {
     place(shade, 1570 * u);                                  // 창틀과 바로 곁(70)은 남기고 그 바깥부터 부드럽게 어두워진다(그늘 두께 1500 은 style.css)
     for (const v of ['--dim', '--lift', '--flip']) card.style.setProperty(v, win.style.getPropertyValue(v));
     card.querySelector('.bg').after(div('lamp'), div('lamp'));
-    say.append(Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('span'), { textContent: note }));
+    say.append(...[['i', no], ['b', name], ['span', note]].map(([t, textContent]) => Object.assign(document.createElement(t), { textContent })));
     say.style.cssText = `${left ? 'right' : 'left'}:${(left ? W - cx : cx) + k * w / 2 + 58 * u}px;width:${wide}px;text-align:${left ? 'right' : 'left'};--s:${Math.min(88 * u, ...name.split('\n').map(l => wide / (l.length * .93 + .1)))}px`;
     focus.replaceChildren(card, say);
     s.el.classList.add('near');
     const from = `translate(${wx - cx}px,${wy - cy}px) scale(${1 / k})`, to = `translate(${tx}px,${ty}px) scale(${k})`, drawn = [...card.querySelectorAll('.ink,.items')];
     card.style.transform = from;                              // 창 위에 똑같이 겹쳐 둔 채 한 박자 쉬고 움직인다
     say.style.opacity = 0;
-    await nap(50);
     await ready();
+    await anim(card, [{ opacity: 0 }, { opacity: 1 }], 180, 'linear');        // 유리 앞에 늘어진 장식이 툭 사라지지 않게 스며들며 겹친다
     if (mine !== era) return;
     anim(shade, [{ opacity: 0 }, { opacity: 1 }], T.near);
     anim(say, [{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 0, transform: 'translateY(24px)', offset: .6 }, { opacity: 1, transform: 'none' }], T.near * 1.35, 'ease-out');
@@ -195,6 +196,8 @@ export function mountWall(root, { qr }) {
     anim(say, [{ opacity: 1 }, { opacity: 0 }], t * .3, 'ease-in');
     if (!win.dataset.on) anim(card, [{ opacity: 1 }, { opacity: 0 }], t * .5, 'ease-in');
     await Promise.all([anim(build, [{ transform: to }, { transform: 'none' }], t), anim(card, [{ transform: 'none' }, { transform: from }], t)]);
+    if (mine !== era) return;
+    if (win.dataset.on) await anim(card, [{ opacity: 1 }, { opacity: 0 }], 180, 'linear');
     if (mine !== era) return;
     s.el.classList.remove('near');
     focus.replaceChildren();
@@ -213,7 +216,7 @@ export function mountWall(root, { qr }) {
       if (mine !== era) return;
       enter(win, p);
       const on = flick(win);
-      if (many) { fresh.push(p.id); await nap(T.burst); } else { await on; if (mine === era) await near(win, p, p.name, '님이 방금 켰어요'); }
+      if (many) { fresh.push(p.id); await nap(T.burst); } else { await on; if (mine === era) await near(win, p, p.name, '님이 방금 켰어요', p.no); }
       if (mine !== era) return;
     } while (many && queue.length);
     if (many) await nap(T.lamp);
@@ -255,7 +258,7 @@ export function mountWall(root, { qr }) {
         if (!busy()) { n = 0; await onward(); }
         continue;
       }
-      if (want) { const win = want, p = get(win.dataset.id); want = null; if (p?.st === 'on' && home(win)) await near(win, p, p.name, when(p.at)); continue; }
+      if (want) { const win = want, p = get(win.dataset.id); want = null; if (p?.st === 'on' && home(win)) await near(win, p, p.name, when(p.at), p.no); continue; }
       if (step) { const d = step; step = n = 0; await go(tour = (cur + d + pages.length) % pages.length, d < 0); continue; }
       const here = pages[cur].wins.filter(w => w.dataset.on);
       if (!here.length && pages.length === 1) { await demo(); continue; }
@@ -263,12 +266,26 @@ export function mountWall(root, { qr }) {
       if (busy()) continue;
       // 한꺼번에 켜져서 아직 크게 못 보여 준 글이 먼저, 그다음은 이 층에서 가장 덜 보여 준 글
       const late = fresh.shift(), win = late ? wins().find(w => w.dataset.id === late) : here.map(w => [seen.get(w.dataset.id) ?? 0, Math.random(), w]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]?.[2], p = win && get(win.dataset.id);
-      if (p?.st === 'on') { seen.set(p.id, (seen.get(p.id) ?? 0) + 1); await near(win, p, p.name, when(p.at)); }
+      if (p?.st === 'on') { seen.set(p.id, (seen.get(p.id) ?? 0) + 1); await near(win, p, p.name, when(p.at), p.no); }
       if (busy() || pages.length < 2 || ++n < (pages.length < 4 ? 3 : pages.length < 9 ? 2 : 1)) continue;
       await hold(T.wide * .6);
       if (busy()) continue;
       n = 0;
       await onward();
+    }
+  }
+
+  // 이따금 산타 썰매가 왼쪽 하늘에서 나타나 건물 앞을 지나 멀어진다
+  async function fly() {
+    const s = $('.sleigh');
+    for (let first = true; ; first = false) {
+      await nap(first ? 16000 : 60000 + Math.random() * 50000);
+      while (document.hidden || focus.firstChild || !g) await nap(600);        // 한 창을 크게 보는 동안에는 기다린다
+      const W = g.w, H = g.h, L = root.clientWidth - W, at = t => [-L - W * .2 + t * (L + W * 1.35), H * (.5 - .5 * t - .09 * Math.sin(t * Math.PI)), 1.12 - .5 * t];
+      s.hidden = false;
+      await anim(s, Array.from({ length: 25 }, (_, i) => { const [x, y, z] = at(i / 24); return { transform: `translate(${x}px,${y}px) scale(${z})` }; }), 15000, 'linear');
+      s.hidden = true;
+      still(s);
     }
   }
 
@@ -296,4 +313,5 @@ export function mountWall(root, { qr }) {
   let later = 0;
   new ResizeObserver(() => { clearTimeout(later); later = setTimeout(layout, skin ? 250 : 0); }).observe(root);
   run();
+  fly();
 }

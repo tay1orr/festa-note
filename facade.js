@@ -1,4 +1,4 @@
-// 밤 건물의 겉면(창틀 · 눈 쌓인 난간 · 벽)과, 켜진 창에서 번져 나오는 빛을 한 장으로 그린다. 유리 자리는 비어 있어 뒤의 방과 글이 보인다.
+// 밤 건물의 겉면(창틀 · 눈 쌓인 난간 · 벽 · 크리스마스 장식)과, 켜진 창에서 번져 나오는 빛을 한 장으로 그린다. 유리 자리는 비어 있어 뒤의 방과 글이 보인다.
 // 부품 그림은 흐린 날 낮의 빛으로 되어 있다. 여기에 밤빛을 곱해 겉면을 만들고, 창 빛이 닿는 자리에는 원래 밝기를 그 빛의 색으로 되살린다.
 // 그래서 눈과 난간처럼 밝은 것은 환하게, 검은 창틀은 모서리만 물든다.
 
@@ -8,10 +8,11 @@ const GLOW = {
   velvet: '#f0303f', leaf: '#45d493', bokeh: '#ffb04a', lilac: '#c6b4ff', gym: '#f4ab5e', night: '#7a77ff', white: '#ffffff', black: '#b4bad0',
 };
 const NIGHT = '#41506f';                         // 건물에 닿는 밤빛
+const SAG = .14;                                 // 장식 그림 가운데가 처진 만큼(너비에 견줘)
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) });
 // 인터넷이 끊겨 못 받으면 받을 때까지 다시 받는다
 const load = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => setTimeout(() => { i.src = src + '?' + Date.now(); }, 3000); i.src = src; });
-const parts = Promise.all(['frame', 'ledge', 'concrete'].map(n => load(`img/${n}.webp`)));
+const parts = Promise.all(['frame', 'ledge', 'concrete', 'swag', 'bow'].map(n => load(`img/${n}.webp`)));
 
 // 창틀 그림의 둘레 여덟 조각만 쓴다. 모서리는 그대로 두고 변만 늘이거나 줄인다(그림에서 창틀 굵기는 너비의 1/20)
 function frame(c, img, x, y, w, h, f) {
@@ -23,7 +24,7 @@ function frame(c, img, x, y, w, h, f) {
 
 // g: { w, h, u, f 창틀 굵기, ledge 난간 높이, bayW, bayH, pillar 왼쪽 벽, cols, rows, out 위아래로 더 그려 두는 높이 }
 export async function facade(g) {
-  const [fr, le, co] = await parts;
+  const [fr, le, co, sw, bo] = await parts;
   const { w, h, u, f, ledge, bayW, bayH, pillar, cols, rows, out } = g, floor = ledge + bayH, tall = h + out * 2;
   const glass = (r, c) => [pillar + c * bayW + f, r * floor + ledge + f, bayW - 2 * f, bayH - 2 * f];
   const k = Math.min(3000 / w, Math.max(1.6, devicePixelRatio * 1.5)), at = (c, s = k) => c.setTransform(s, 0, 0, s, 0, out * s);
@@ -39,11 +40,45 @@ export async function facade(g) {
   const cut = le.width * .84, lap = 6 * u, high = (ledge + lap) / .62;
   for (let r = 0; r <= rows; r++) c.drawImage(le, (r * .618 % 1) * (le.width - cut), 0, cut, le.height, 0, r * floor - lap - high * .25, w, high);
 
+  // 층마다 칸 사이에 늘어뜨린 전나무 장식과 리본. 장식 그림은 양 끝이 위에서 14% 자리에 있고, 가운데가 너비의 SAG 만큼 처진다
+  const hang = (r, i) => [pillar + i * bayW, r * floor + ledge * .62], sag = bayW * SAG, deep = bayW * sw.height / sw.width;
+  for (let r = 0; r <= rows; r++) {
+    for (let i = 0; i < cols; i++) { const [x, y] = hang(r, i); c.save(); c.translate(x + bayW / 2, y); if ((i + r) % 2) c.scale(-1, 1); c.drawImage(sw, -bayW / 2 - u, -deep * .14, bayW + 2 * u, deep); c.restore(); }
+    for (let i = 0; i <= cols; i++) { const [x, y] = hang(r, i), s = 35 * u; c.drawImage(bo, x - s / 2, y - s * .42, s, s * bo.height / bo.width); }
+  }
+  // 장식에 감긴 꼬마전구 자리: 늘어진 줄을 따라 조금씩 어긋나게. 세 무리가 따로 천천히 밝아졌다 어두워진다
+  const bulbs = [[], [], []], odd = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+  for (let r = -1; r <= rows; r++) for (let i = 0; i < cols; i++) for (let j = 0; j < 9; j++) {
+    const n = (r + 1) * 97 + i * 13 + j, t = (j + .5 + (odd(n) - .5) * .7) / 9, [x, y] = hang(r, i);
+    bulbs[n % 3].push([x + t * bayW, y + sag * 4 * t * (1 - t) + (odd(n + 999) - .5) * 9 * u, .8 + odd(n + 77) * .5]);
+  }
+  const lamps = await Promise.all(bulbs.map(async list => {
+    const cv = canvas(day.width, day.height), b = cv.getContext('2d');
+    at(b);
+    b.globalCompositeOperation = 'lighter';
+    for (const [x, y, z] of list) {
+      const g1 = b.createRadialGradient(x, y, 0, x, y, 11 * u * z);
+      g1.addColorStop(0, 'rgba(255,190,96,.85)'); g1.addColorStop(.22, 'rgba(255,160,60,.42)'); g1.addColorStop(1, 'rgba(255,130,40,0)');
+      b.fillStyle = g1; b.fillRect(x - 12 * u * z, y - 12 * u * z, 24 * u * z, 24 * u * z);
+      b.fillStyle = '#fff4d8'; b.beginPath(); b.arc(x, y, 1.5 * u * z, 0, 7); b.fill();
+    }
+    return URL.createObjectURL(await new Promise(ok => cv.toBlob(ok, 'image/webp', .9)));
+  }));
+
   // 밤빛을 곱한 겉면 + 창틀이 유리에 드리우는 그늘
   const night = canvas(day.width, day.height), n = night.getContext('2d');
   n.drawImage(day, 0, 0);
   n.globalCompositeOperation = 'multiply'; n.fillStyle = NIGHT; n.fillRect(0, 0, night.width, night.height);
   n.globalCompositeOperation = 'destination-in'; n.drawImage(day, 0, 0);
+  // 꼬마전구의 따뜻한 빛이 장식과 눈 · 난간에 은은하게 닿는다
+  const glow = canvas(w * .5, tall * .5), gl = glow.getContext('2d'), touch = canvas(day.width, day.height), th = touch.getContext('2d');
+  at(gl, .5);
+  gl.filter = `blur(${7 * u}px)`; gl.strokeStyle = '#ff9a3a'; gl.lineWidth = 17 * u;
+  for (let r = 0; r <= rows; r++) for (let i = 0; i < cols; i++) { const [x, y] = hang(r, i); gl.beginPath(); gl.moveTo(x, y); gl.quadraticCurveTo(x + bayW / 2, y + sag * 2, x + bayW, y); gl.stroke(); }
+  th.fillStyle = '#000'; th.fillRect(0, 0, touch.width, touch.height); th.drawImage(glow, 0, 0, touch.width, touch.height);
+  th.globalCompositeOperation = 'multiply'; th.drawImage(day, 0, 0);
+  th.globalCompositeOperation = 'destination-in'; th.drawImage(day, 0, 0);
+  n.globalCompositeOperation = 'lighter'; n.globalAlpha = .62; n.drawImage(touch, 0, 0); n.globalAlpha = 1;
   n.globalCompositeOperation = 'destination-over';
   at(n);
   for (let r = -1; r <= rows; r++) for (let i = 0; i < cols; i++) {
@@ -58,7 +93,7 @@ export async function facade(g) {
 
   const s = .5, dots = canvas(w * s, tall * s), beam = canvas(w * s, tall * s), hit = canvas(day.width, day.height);
   return {
-    glass,
+    glass, lamps,
     // 겉면 한 장을 cv 에 그린다. lit: 켜진 창들 [[줄, 칸, 배경 이름], …]
     draw(cv, lit) {
       cv.width = night.width; cv.height = night.height;

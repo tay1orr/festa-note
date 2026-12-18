@@ -35,7 +35,7 @@ export function mountWrite(root, { fan = [], send, room = '' }) {
       <label>학번<input id="w-no" inputmode="numeric" maxlength="5" placeholder="다섯 자리 숫자"></label>
       <label>이름<input id="w-name" maxlength="10" placeholder="이름"></label>
       <button class="big">시작하기</button>
-      <p>이름은 글과 함께 앞 화면에 나와요</p>
+      <p>학번과 이름이 글과 함께 앞 화면에 나와요</p>
     </form>
   </section>
   <section class="edit" hidden>
@@ -122,7 +122,7 @@ export function mountWrite(root, { fan = [], send, room = '' }) {
     S = keep ?? { bg: bgKeys[Math.floor(Math.random() * 13)], ink: [], items: [] };
     $('.post b').textContent = '붙이기';
     story?.remove();
-    story = renderStory({ ...S, name: me.name });
+    story = renderStory({ ...S, ...me });
     svg = story.querySelector('.ink');
     canvas.prepend(story);
     S.items.forEach((it, i) => { story.querySelectorAll('.it')[i].item = it; });

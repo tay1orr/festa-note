@@ -124,6 +124,11 @@ export function paintBg(el, bg) {
   el.style.setProperty('--bg', BGS[bg].css);
   el.style.setProperty('--on', COLORS[BGS[bg].ink][1]);
 }
+// 이름표: 학번과 이름. 이름이 비어 있으면 달지 않는다
+function tagWho(el, { no, name }) {
+  el.textContent = name ? [no, name].filter(Boolean).join(' ') : '';
+  el.style.setProperty('--w', [...el.textContent].reduce((w, c) => w + (/[\d ]/.test(c) ? .58 : .97), 0) || 1);
+}
 export function renderStory(s) {
   const el = document.createElement('div');
   el.className = 'story';
@@ -131,7 +136,7 @@ export function renderStory(s) {
   paintBg(el, s.bg);
   s.ink.forEach(l => addInk(el.querySelector('.ink'), l));
   el.querySelector('.items').append(...s.items.map(itemEl));
-  el.querySelector('.who').textContent = s.name ?? '';
+  tagWho(el.querySelector('.who'), s);
   return el;
 }
 // 쓴 순서대로 다시 그려지게 한다. 글자와 스티커가 먼저 하나씩 나타나고, 이어서 선이 그려진다.
