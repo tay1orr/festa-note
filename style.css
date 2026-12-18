@@ -123,22 +123,21 @@ h1,h2,p{margin:0}
 /* ───────── 교실 앞 화면 ───────── */
 .wall{position:relative;width:100%;height:100%;background:#fff;color:#0d0d0d;overflow:hidden;font-family:var(--ui)}
 .rail{position:absolute;left:0;top:0;bottom:0;width:var(--rail);padding:calc(var(--u)*46) calc(var(--u)*28) calc(var(--u)*40) calc(var(--u)*34);display:flex;flex-direction:column}
-.rail h2{font-weight:800;font-size:calc(var(--u)*66);line-height:1.1;letter-spacing:-.045em;white-space:pre-line}
-.rail p{font-weight:600;font-size:calc(var(--u)*25);line-height:1.42;letter-spacing:-.02em;margin-top:calc(var(--u)*22)}
+.rail h2{font-weight:800;font-size:calc(var(--u)*84);line-height:1.1;letter-spacing:-.045em;white-space:pre-line}
+.rail p{font-weight:600;font-size:calc(var(--u)*30);line-height:1.42;letter-spacing:-.02em;margin-top:calc(var(--u)*22)}
 .rail .qr{margin-top:auto;width:100%}
 .rail .qr svg{display:block;width:100%;height:auto}
 .rail .scan{margin-top:calc(var(--u)*18)}
 .sheets{position:absolute;left:var(--rail);right:0;top:0;bottom:0;overflow:hidden}
-.page{position:absolute;inset:0;display:grid;gap:var(--gap);grid-template-columns:repeat(var(--cols),var(--tw));grid-template-rows:repeat(2,var(--th))}
+.page{position:absolute;inset:0;display:grid;gap:var(--gap);grid-template-columns:repeat(var(--cols),var(--tw));grid-auto-rows:var(--th)}
 .page .story{aspect-ratio:auto;width:100%;height:100%;cursor:pointer}
-.page .story:not(.large) .who{font-size:6.2cqw}
+.page .who{font-size:7.6cqw}
 .page .veil::after{content:"확인 중";position:absolute;inset:0;display:grid;place-items:center;font-weight:700;font-size:calc(var(--u)*25);opacity:.75}
 .empty{position:relative;display:grid;place-items:center;text-align:center;font-weight:700;font-size:calc(var(--u)*25);line-height:1.4;letter-spacing:-.02em}
 .empty::before{content:"";position:absolute;inset:0;background:var(--bg);opacity:.2}
 .empty span{position:relative;opacity:.6}
-.page .empty:first-child{color:#fff;font-size:calc(var(--u)*50);font-weight:800}
-.page .empty:first-child::before,.page .empty:first-child~.empty::before{opacity:1}
-.page .empty:first-child span{opacity:1}
+.none .empty:first-child{color:#fff;font-size:calc(var(--u)*50);font-weight:800}
+.none .empty::before,.none .empty span{opacity:1}
 .bars{position:absolute;z-index:2;left:calc(var(--rail) + var(--u)*16);right:calc(var(--u)*16);top:calc(var(--u)*14);display:flex;gap:calc(var(--u)*7)}
 .bars i{flex:1;height:max(2px,calc(var(--u)*5));border-radius:9px;background:#ffffff70;overflow:hidden;box-shadow:0 0 calc(var(--u)*8) #0003}
 .bars b{display:block;height:100%;background:#fff;transform:scaleX(0);transform-origin:0 50%}.bars .full b{transform:none}
