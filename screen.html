@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>부스 방명록 앞 화면</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Black+Han+Sans&family=East+Sea+Dokdo&family=Gowun+Batang:wght@700&family=Gugi&family=Jua&family=Nanum+Pen+Script&display=swap">
+<link rel="stylesheet" href="style.css">
+<style>body{overflow:hidden}#wall{position:fixed;inset:0}#full{position:fixed;z-index:9;right:18px;bottom:18px;height:46px;padding:0 20px;border-radius:23px;background:#000000b8;color:#fff;font:600 16px var(--ui);transition:opacity .4s}body.quiet{cursor:none}body.quiet #full{opacity:0;pointer-events:none}</style>
+</head>
+<body>
+<div id="wall"></div>
+<button id="full">전체 화면</button>
+<script type="module">
+// 교실 앞 화면. 여는 파일에서 연다.
+import { ready, studentLink, watch } from './store.js';
+import { mountWall } from './wall.js';
+import { qrcode } from './vendor/qrcode.mjs';
+const wall = document.querySelector('#wall'), full = document.querySelector('#full');
+const old = !CSS.supports('width:1cqw') || !CSS.supports('scale:1');
+if (old || !ready) {
+  wall.className = 'stop';
+  wall.textContent = old ? '이 브라우저에서는 열리지 않아요' : '여는 파일에서 앞 화면을 열어 주세요';
+  wall.append(Object.assign(document.createElement('span'), { textContent: old ? '크롬이나 엣지 새 판으로 열어 주세요' : '주소만으로는 열리지 않아요' }));
+  full.hidden = true;
+} else {
+  const q = qrcode(0, 'L');
+  q.addData(studentLink);
+  q.make();
+  const n = q.getModuleCount();
+  let d = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+  mountWall(wall, { qr: `<svg viewBox="0 0 ${n} ${n}" role="img" aria-label="글 쓰는 곳으로 가는 QR" shape-rendering="crispEdges"><path d="${d}"/></svg>` });
+  watch(1800);
+
+  // 가만히 두면 단추와 화살표가 사라지고, 건드리면 다시 나온다
+  let t = 0;
+  const wake = () => { document.body.classList.remove('quiet'); clearTimeout(t); t = setTimeout(() => document.body.classList.add('quiet'), 3500); };
+  for (const e of ['pointermove', 'pointerdown', 'keydown']) addEventListener(e, wake);
+  wake();
+  full.onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {});
+  document.onfullscreenchange = () => { full.textContent = document.fullscreenElement ? '전체 화면 끝내기' : '전체 화면'; };
+  // 켜 둔 동안 화면이 저절로 꺼지지 않게 한다
+  const awake = () => document.visibilityState === 'visible' && navigator.wakeLock?.request('screen').catch(() => {});
+  document.addEventListener('visibilitychange', awake);
+  awake();
+}
+</script>
+</body>
+</html>
