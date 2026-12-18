@@ -243,7 +243,8 @@ export function mountWall(root, { qr }) {
     const [x, y, w, h] = skin.glass(...win.spot), { u } = g, W = w * POP, H = h * POP, tall = H + 64 * u, m = 18 * u;
     return { x: clamp(x + w / 2 - W / 2, m, g.w - W - m), y: clamp(y + h / 2 - tall / 2, m, g.h - tall - m), W, H, tall };
   }
-  const fits = win => { const a = area(win), m = 12 * g.u; return [...pops.values()].every(({ at: b }) => a.x + a.W + m < b.x || b.x + b.W + m < a.x || a.y + a.tall + m < b.y || b.y + b.tall + m < a.y); };
+  const hit = (a, b) => { const m = 12 * g.u; return a.x + a.W + m >= b.x && b.x + b.W + m >= a.x && a.y + a.tall + m >= b.y && b.y + b.tall + m >= a.y; };      // 두 자리가 겹치나
+  const clash = win => { const a = area(win); return [...pops.values()].filter(p => hit(a, p.at)); }, fits = win => !clash(win).length;      // clash: 이 창이 나오려면 비켜야 하는 창들
   function pop(win) {
     const p = get(win.dataset.id), at = area(win), [x, y] = skin.glass(...win.spot), i = fresh.indexOf(p.id), isNew = i >= 0, { u } = g;
     if (isNew) fresh.splice(i, 1);
@@ -253,7 +254,7 @@ export function mountWall(root, { qr }) {
     el.onclick = () => { want = win; nudge(); };
     let close, live = true;
     const shut = new Promise(r => { close = r; }), from = `translate(${x - at.x}px,${y - at.y}px) scale(${1 / POP})`, mine = era;
-    const me = { at, isNew, id: p.id, close: () => { live = false; close(); } };
+    const me = { at, isNew, id: p.id, since: performance.now(), close: () => { live = false; close(); } };
     pops.set(win, me);
     layer.append(el);
     me.done = (async () => {
@@ -267,15 +268,20 @@ export function mountWall(root, { qr }) {
     })();
   }
   const settle = now => { if (now) pops.forEach(p => p.close()); return Promise.all([...pops.values()].map(p => p.done)); };
-  // 다음에 나올 창: 새 글이 먼저지만 자리 하나는 먼저 쓴 글 몫으로 남긴다. 먼저 쓴 글은 이번 바퀴에 아직 안 나온 것만
-  const pick = s => ([...pops.values()].filter(p => p.isNew).length < 2 ? [...news(s), ...due(s)] : [...due(s), ...news(s)]).find(fits);
+  // 다음에 나올 창: 새 글이 먼저지만 자리 하나는 먼저 쓴 글 몫으로 남긴다(새 글이 셋 넘게 밀리면 그 자리도 쓴다). 먼저 쓴 글은 이번 바퀴에 아직 안 나온 것만
+  const open = s => [...pops.values()].filter(p => p.isNew).length < (news(s).length > 2 ? 3 : 2), oldest = () => [...pops.values()].find(p => !p.isNew);      // open: 새 글이 나올 자리가 남았나
+  // 새 글이 나오려면 들여보내야 하는 먼저 쓴 글들. 새 글끼리 겹쳐 기다리는 것이면 null
+  const inWay = s => { const l = open(s) && news(s).map(clash).filter(c => c.every(p => !p.isNew)).sort((a, b) => a.length - b.length)[0]; return l ? l.length ? l : [oldest()].filter(Boolean) : null; };
+  const pick = s => (!open(s) ? [...due(s), ...news(s)] : inWay(s) ? news(s) : due(s)).find(fits);
 
   /* ---------- 새 글 ---------- */
-  // 지금 보이는 층에 자리를 잡는다. 빈 창이 없으면 가장 많이 나온 글을 다른 층으로 옮기고 그 창을 쓴다
+  // 지금 보이는 층에 자리를 잡는다. 빈 창이 없으면 가장 많이 나온 글을 다른 층으로 옮기고 그 창을 쓴다.
+  // 나와 있는 창이나 기다리는 새 글과 떨어져 있어 바로 앞으로 나올 수 있는 창부터(가장 먼저 나온 창은 곧 들여보내니 빼고 본다)
   function seat(s) {
-    const i = s.order.find(i => !s.wins[i].dataset.id);
-    if (i !== undefined) return s.wins[i];
-    const win = s.wins.filter(w => !pops.has(w) && !fresh.includes(w.dataset.id)).sort((a, b) => times(b) - times(a))[0] ?? s.wins.find(w => !pops.has(w)), p = get(win.dataset.id), to = empty();
+    const old = oldest(), busy = [...pops.values()].filter(p => p !== old).map(p => p.at).concat(news(s).map(area)), all = s.order.map(i => s.wins[i]);
+    const roomy = l => l.map(w => [busy.filter(b => hit(area(w), b)).length, w]).sort((a, b) => a[0] - b[0])[0]?.[1], bare = roomy(all.filter(w => !w.dataset.id));
+    if (bare) return bare;
+    const win = roomy(all.filter(w => !pops.has(w) && !fresh.includes(w.dataset.id)).sort((a, b) => times(b) - times(a))) ?? all.find(w => !pops.has(w)), p = get(win.dataset.id), to = empty();
     if (p) enter(to, p);
     leave(win);
     return win;
@@ -313,22 +319,27 @@ export function mountWall(root, { qr }) {
   }
 
   /* ---------- 하루 내내 도는 차례 ---------- */
-  // 한 층에 머무는 동안: 이번 바퀴에 아직 안 나온 창들이 번갈아 앞으로 나오고, 한가하면 이따금 한 창으로 다가간다. 다 나온 층은 잠깐 보고 지나간다
+  // 한 층에 머무는 동안: 이번 바퀴에 아직 안 나온 창들이 번갈아 앞으로 나오고, 한가하면 이따금 한 창으로 다가간다. 다 나온 층은 잠깐 보고 지나간다.
+  // 새 글은 언제 와도 이 층에 바로 켜고, 앞자리가 차 있으면 먼저 나온 창을 들여보내고 앞으로 낸다
   async function stay(s) {
     const mine = era, t0 = performance.now(), off = () => mine !== era || want || step;
     let next = t0 + 900 * PACE;
     while (!off()) {
-      if (queue.length) { await light(s); continue; }
-      const now = performance.now(), past = (now - t0) / PACE, n = floors.length, on = here(s), left = due(s);
-      if (!news(s).length && (past > 40000 || !on.length || (n > 1 && past > 7000 && !left.length))) break;
+      if (queue.length) { await light(s); next = 0; continue; }
+      const now = performance.now(), past = (now - t0) / PACE, n = floors.length, on = here(s), left = due(s), waiting = news(s).length;
+      if (!waiting && (past > 40000 || !on.length || (n > 1 && past > 7000 && !left.length))) {      // 다 봤으면 나와 있는 창이 들어가기를 기다렸다 다음 칸으로
+        if (!pops.size) break;
+        await hold(160);
+        continue;
+      }
       if (n < 2 && on.length < 3) {                             // 온 글이 두어 개뿐이면 하나씩 다가가 보여 준다
         await hold(T.wide);
         if (off() || queue.length) continue;
         await close(on.sort((a, b) => times(a) - times(b))[0]);
         continue;
       }
-      if (left.length && past > 12000 && !rushing() && now - zoomAt > (30000 + 10000 * n) * PACE) {      // 글이 많을수록 드물게
-        await settle();
+      if (left.length && !waiting && past > 12000 && !rushing() && now - zoomAt > (30000 + 10000 * n) * PACE) {      // 글이 많을수록 드물게
+        while (pops.size && !off() && !queue.length) await hold(160);
         if (off() || queue.length) continue;
         await nap(700);
         const win = due(s)[0];
@@ -338,10 +349,9 @@ export function mountWall(root, { qr }) {
         continue;
       }
       const more = rushing() || n > 2;                          // 몰리거나 층이 많으면 한 번에 세 창까지
-      if (pops.size < (more ? 3 : 2) && now >= next) {
-        const win = pick(s);
-        if (win) pop(win);
-        next = now + (win ? more ? 900 : 2600 : 300) * PACE;
+      if (now >= next) {
+        const win = pops.size < (more ? 3 : 2) ? pick(s) : null;
+        if (win) { pop(win); next = now + (more ? 900 : 2600) * PACE; } else { const l = inWay(s); if (l?.every(p => now - p.since > 3000 * PACE)) l.forEach(p => p.close()); }      // 들여보내더라도 3초는 보인 다음에
       }
       await hold(160);
     }
