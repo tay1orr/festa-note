@@ -1,203 +1,299 @@
-// 교실 앞 화면(전자칠판 · 빔프로젝터): 스토리로 가득 찬 전지가 한 장씩 저절로 넘어간다.
-// 새 글이 오면 가운데에 크게 띄워 쓴 순서대로 보여 준 뒤, 마지막 전지의 제자리로 보낸다.
-import { BGS, renderStory, replay } from './story.js';
+// 교실 앞 화면(전자칠판 · 빔프로젝터): 눈 오는 밤 건물. 글이 하나 올라올 때마다 창 하나에 불이 켜진다.
+// 카메라는 건물을 넓게 보여 주다가 한 창으로 다가가 쓴 순서대로 다시 보여 주고 물러난다. 창이 다 차면 아래층으로 내려간다.
+import { renderStory, replay } from './story.js';
 import { store } from './store.js';
+import { facade } from './facade.js';
+import { mountCredits } from './credits.js';
+import { mountSnow } from './snow.js';
+import { FAN } from './fan.js';
 
-const ROWS = 3;            // 전지 한 장의 줄 수. 16:9 화면이면 일곱 칸씩 세 줄, 21장이 들어간다
-const DWELL = 14000;       // 전지 한 장을 보여 주는 시간
-const LANDED = 6000;       // 새 글이 제자리에 붙은 뒤 그 전지에 머무는 시간
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const wait = ms => new Promise(r => setTimeout(r, calm ? Math.min(ms, 60) : ms));
+const PACE = 1;                                             // 확인할 때만 줄여서 빨리 돌린다
+const ROWS = 3, ROOMS = 14;
+const T = { wide: 4200, look: 3600, near: 1400, back: 1200, floor: 2100, lamp: 900, burst: 230, dark: 1500 };
+const GLIDE = 'cubic-bezier(.62,0,.16,1)';
+
+const nap = ms => new Promise(r => setTimeout(r, ms * PACE));
+const ready = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));      // 방금 바꾼 것이 화면에 다 그려질 때까지
+const anim = (el, frames, ms, easing = GLIDE, more) => el.animate(frames, { duration: ms * PACE, easing, fill: 'forwards', ...more }).finished.catch(() => {});
+const still = (...els) => els.forEach(el => el.getAnimations().forEach(a => a.cancel()));
+const div = c => Object.assign(document.createElement('div'), { className: c });
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+// 같은 층은 언제 열어도 같은 차례로 켜지게, 정해진 씨앗으로 섞는다
+function shuffle(n, seed) {
+  const a = Array.from({ length: n }, (_, i) => i);
+  let s = seed * 7919 + 13;
+  for (let i = n - 1; i > 0; i--) { s = (s * 1103515245 + 12345) % 2147483648; const j = s % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
 
 export function mountWall(root, { qr }) {
-  root.classList.add('wall');
+  root.className = 'wall';
   root.innerHTML = `
+    <div class="stage"><div class="build"></div><div class="shade"></div><div class="focus"></div></div>
+    <canvas class="snow"></canvas>
     <aside class="rail">
       <h2></h2>
-      <p>응원하는 말이나<br>소감을 남겨 주세요</p>
-      <div class="qr">${qr}</div>
-      <p class="scan"></p>
-    </aside>
-    <div class="sheets"></div>
-    <div class="bars"></div>
-    <div class="spot"><div class="say"></div><div class="big"></div></div>`;
+      <div class="roll"></div>
+      <p class="how"></p>
+      <div class="in"><div class="qr">${qr}</div><div class="lit"><span>켜진 창</span><b>0</b></div></div>
+    </aside>`;
   const $ = s => root.querySelector(s);
-  const sheets = $('.sheets'), bars = $('.bars'), spot = $('.spot');
-  let cols = 7, per = 21, pages = [], cur = 0, turn = 0, timer = 0, busy = false, open = null;
-  const queue = [];
+  const build = $('.build'), shade = $('.shade'), focus = $('.focus');
+  let g = null, skin = null, laying = 0, era = 0;            // era 는 건물을 새로 지을 때마다 늘어난다. 하던 움직임은 그때 그만둔다
+  let pages = [], cur = 0;
+  let wake = null, cut = false, want = null, step = 0, shown = null;
+  const queue = [], fresh = [], seen = new Map();
+  const get = id => store.all().find(p => p.id === id);
+  const wins = () => pages.flatMap(s => s.wins);
 
-  // 제목은 왼쪽 칸에 들어갈 때까지 줄인다
+  /* ---------- 왼쪽 칸 ---------- */
   function head() {
     const h = $('h2');
     h.textContent = store.title;
-    for (let n = 84; n >= 26; n -= 2) { h.style.fontSize = `calc(var(--u)*${n})`; if (h.scrollWidth <= h.clientWidth && h.offsetHeight <= root.clientHeight * .24) break; }
+    for (let n = 60; n >= 26; n -= 2) { h.style.fontSize = `calc(var(--u)*${n})`; if (h.scrollWidth <= h.clientWidth && h.offsetHeight <= root.clientHeight * .14) break; }
   }
-  const line = () => { $('.scan').innerHTML = store.online ? '휴대폰으로 찍으면<br>바로 쓸 수 있어요' : '인터넷이 끊겼어요<br>다시 잇는 중이에요'; };
+  const line = () => { $('.how').innerHTML = store.online ? '글 하나를 남기면<br>창 하나가 켜져요' : '인터넷이 끊겼어요<br>다시 잇는 중이에요'; };
+  const tally = () => { $('.lit b').textContent = wins().filter(w => w.dataset.on && w.dataset.id !== 'demo').length; };
 
-  /* ---------- 전지 짜기 ---------- */
-  function layout() {
-    const w = root.clientWidth, h = root.clientHeight;
+  /* ---------- 건물 ---------- */
+  async function layout() {
+    const w = root.clientWidth, h = root.clientHeight, mine = ++laying;
     if (!w || !h) return;
-    const gap = Math.max(2, Math.round(h * .0055)), th = (h - gap * (ROWS - 1)) / ROWS, tw = th * 7 / 12;
-    cols = Math.max(2, Math.floor((w * .845 + gap) / (tw + gap)));
-    per = cols * ROWS;
-    for (const [k, v] of Object.entries({ '--gap': gap, '--th': th, '--tw': tw, '--rail': w - cols * (tw + gap) + gap, '--u': h / 1080 })) root.style.setProperty(k, v + 'px');
-    root.style.setProperty('--cols', cols);
+    const u = h / 1080, f = Math.round(9 * u), ledge = Math.round(27 * u), bayH = h / ROWS - ledge, bayW = Math.round((bayH - 2 * f) * 7 / 12 + 2 * f), pillar = Math.round(34 * u);
+    const cols = Math.max(2, Math.floor((w * .79 - pillar) / bayW));
+    const G = { w: pillar + cols * bayW, h, u, f, ledge, bayW, bayH, pillar, cols, rows: ROWS, out: Math.round(64 * u) }, s = await facade(G);
+    if (mine !== laying) return;
+    [g, skin] = [G, s];
+    for (const [k, v] of Object.entries({ '--u': u, '--rail': w - g.w, '--out': g.out })) root.style.setProperty(k, v + 'px');
     head();
-    build();
+    fill();
   }
-  function tile(p) {
-    const el = renderStory(p);
-    el.dataset.id = p.id;
-    el.classList.toggle('veil', p.st === 'wait');
-    el.onclick = () => look(p.id);
-    return el;
-  }
-  // 남은 자리는 옅은 배경으로 채운다. 아직 글이 없으면 한가운데 서너 칸을 합쳐 안내를 쓴다
-  function fill(page) {
-    const none = !page.no && !page.n, wide = Math.min(cols, 4 - cols % 2), from = (cols - wide) / 2 + 1;
-    page.el.querySelectorAll('.empty').forEach(e => e.remove());
-    page.el.classList.toggle('none', none);
-    for (let i = 0; i < per - page.n - (none ? wide - 1 : 0); i++) {
-      const e = document.createElement('div');
-      e.className = 'empty';
-      e.style.setProperty('--bg', BGS[look6[(page.no * 3 + page.n + i) % look6.length]].css);
-      if (!i) e.innerHTML = none ? '<span>첫 번째 글을<br>기다리고 있어요</span>' : '<span>다음 자리</span>';
-      if (!i && none) e.style.gridArea = `2/${from}/3/${from + wide}`;
-      page.el.append(e);
-    }
-  }
-  function page(n) {
-    const el = document.createElement('div');
-    el.className = 'page';
+  function section(no) {
+    const el = div('sec'), rooms = shuffle(ROOMS, no + 3), per = g.cols * ROWS, first = g.cols + (g.cols >> 1);
+    const wins = Array.from({ length: per }, (_, i) => {
+      const win = div('win'), r = Math.floor(i / g.cols), c = i % g.cols, [x, y, w, h] = skin.glass(r, c), room = name(rooms[i < ROOMS ? i : (i + 3) % ROOMS]);      // 방이 모자라 다시 쓸 때는 세 칸 비켜서, 좌우를 뒤집어
+      win.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;--room:url(rooms/r${room}.webp);--dim:url(rooms/d${room}.webp);--lift:url(rooms/l${room}.webp);--flip:${i >= ROOMS ? -1 : 1}`;
+      win.spot = [r, c];
+      win.onclick = () => { if (win.dataset.on) { want = win; nudge(); } };
+      return win;
+    });
+    const face = sheet();
+    el.append(...wins, face);
     el.hidden = true;
-    sheets.append(el);
-    return { el, n: 0, no: n };
+    build.append(el);
+    return { el, wins, face, order: [first, ...shuffle(per, no + 1).filter(i => i !== first)] };      // 첫 글은 가운데 창에
   }
-  const look6 = ['snow', 'dusk', 'sky', 'berry', 'board', 'butter', 'night', 'velvet', 'sea', 'sunset', 'leaf', 'bokeh'];
-  const shown = () => store.all().filter(p => p.st !== 'off');
-  function build() {
-    const all = shown();
-    sheets.replaceChildren();
-    pages = [];
-    for (let i = 0; i === 0 || i * per < all.length; i++) {
-      const g = page(i);
-      all.slice(i * per, (i + 1) * per).forEach(p => { g.el.append(tile(p)); g.n++; });
-      fill(g);
-      pages.push(g);
-    }
+  const sheet = () => Object.assign(document.createElement('canvas'), { className: 'face' }), name = n => String(n + 1).padStart(2, '0');
+  const paint = (s, cv = s.face) => skin.draw(cv, s.wins.filter(w => w.dataset.on).map(w => [...w.spot, w.dataset.bg]));
+  const home = win => pages.find(s => s.wins.includes(win));
+  // 아직 안 켜진 창 하나. 다 켜졌으면 아래층을 새로 짓는다
+  function empty() {
+    for (const s of pages) { const i = s.order.find(i => !s.wins[i].dataset.id); if (i !== undefined) return s.wins[i]; }
+    pages.push(section(pages.length));
+    return empty();
+  }
+  // 창 안에 글을 넣는다. 확인을 기다리는 글은 자리만 희미하게
+  function enter(win, p) {
+    const s = renderStory(p);
+    s.dataset.id = p.id;
+    s.querySelector('.bg').after(div('lamp'), div('lamp'));      // 글 배경의 색이 조명이 되어 그 방을 물들인다
+    win.querySelector('.story')?.remove();
+    win.append(s);
+    Object.assign(win.dataset, { id: p.id, bg: p.bg });
+    win.classList.toggle('wait', p.st === 'wait');
+    if (p.st === 'wait') delete win.dataset.on; else win.dataset.on = 1;
+  }
+  function leave(win) {
+    win.querySelector('.story')?.remove();
+    win.classList.remove('wait');
+    for (const k of ['id', 'bg', 'on']) delete win.dataset[k];
+  }
+  function fill() {
+    era++;
+    still(build, shade);
+    build.replaceChildren();
+    focus.replaceChildren();
+    queue.length = fresh.length = 0;
+    shown = null;
+    pages = [section(0)];
+    for (const p of store.all()) if (p.st !== 'off') enter(empty(), p);
     cur = Math.min(cur, pages.length - 1);
     pages[cur].el.hidden = false;
-    arm();
-  }
-  function append(p) {
-    let g = pages[pages.length - 1];
-    if (g.n >= per) { g = page(pages.length); pages.push(g); }
-    const el = tile(p);
-    g.el.append(el);
-    g.n++;
-    fill(g);
-    return el;
+    paint(pages[cur]);
+    tally();
+    nudge();
   }
 
-  /* ---------- 저절로 넘기기 ---------- */
-  // 새 글을 보여 주러 마지막 전지로 건너뛰어도 넘기던 차례(turn)는 잊지 않고, 그 다음 장부터 이어 간다
-  function arm(ms = DWELL) {
-    clearTimeout(timer);
-    const many = pages.length > 1, few = pages.length <= 24;
-    bars.hidden = !many;
-    bars.innerHTML = (few ? pages : [0]).map((_, i) => `<i${few && i < cur ? ' class="full"' : ''}><b></b></i>`).join('') + (few ? '' : `<span>${cur + 1} / ${pages.length}</span>`);
-    if (!many || busy || open) return;
-    bars.children[few ? cur : 0].firstChild.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: ms, fill: 'forwards' });
-    timer = setTimeout(() => { const n = (turn + 1) % pages.length; go(n === cur ? (n + 1) % pages.length : n); }, ms);
-  }
-  function go(i, now) {
-    const a = pages[cur], b = pages[i];
-    if (!now) turn = i;
-    if (a === b) return arm();
+  /* ---------- 카메라 ---------- */
+  const hold = ms => new Promise(r => { const t = setTimeout(end, ms * PACE); function end() { clearTimeout(t); wake = null; r(); } wake = end; });
+  function nudge() { cut = true; wake?.(); }                // 새 글이 왔거나 화면을 눌렀다: 보여 주던 것을 그만 본다
+
+  // 다른 층으로. 크레딧과 같은 쪽으로 흐르게 건물이 위로 올라간다
+  async function go(i, up) {
+    const a = pages[cur], b = pages[i], d = up ? -100 : 100;
+    if (a === b || !b) return;
     cur = i;
+    b.el.style.transform = `translateY(${d}%)`;                // 화면 밖에서 먼저 펼쳐 두고 움직인다(느린 PC 에서 멈칫하지 않게)
     b.el.hidden = false;
-    if (now || calm) a.el.hidden = true;
-    else {
-      const o = { duration: 1150, easing: 'cubic-bezier(.74,0,.2,1)' };
-      a.el.animate([{ transform: 'none' }, { transform: 'translateX(-100%)' }], o).onfinish = () => { if (pages[cur] !== a) a.el.hidden = true; };
-      b.el.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], o);
-    }
-    arm();
+    paint(b);
+    await nap(120);
+    await ready();
+    await Promise.all([anim(a.el, [{ transform: 'none' }, { transform: `translateY(${-d}%)` }], T.floor), anim(b.el, [{ transform: `translateY(${d}%)` }, { transform: 'none' }], T.floor)]);
+    a.el.hidden = true;
+    a.face.width = 0;                                       // 안 보이는 층의 겉면은 비워 둔다
+    b.el.style.transform = '';
+    still(a.el, b.el);
+  }
+  // 형광등처럼 몇 번 깜빡이고 켜진다
+  async function flick(win) {
+    const s = home(win), next = sheet(), o = [0, .75, .08, .55, .2, 1, .82, 1], at = [0, .08, .16, .3, .4, .56, .72, 1], k = o.map((opacity, i) => ({ opacity, offset: at[i] }));
+    paint(s, next);                                          // 이 창까지 켜진 겉면을 위에 겹쳐 함께 깜빡인 뒤 바꿔 끼운다
+    s.el.append(next);
+    tally();
+    await Promise.all([anim(win.querySelector('.story'), k, T.lamp, 'linear', { fill: 'backwards' }), anim(next, k, T.lamp, 'linear')]);
+    if (!s.el.isConnected) return;
+    const last = [...s.el.querySelectorAll('.face')].at(-1);
+    if (last === next) { s.el.querySelectorAll('.face').forEach(f => f !== next && f.remove()); s.face = next; still(next); }
+  }
+  // 한 창으로 다가가 쓴 순서대로 다시 보여 주고 물러난다
+  async function near(win, p, name, note) {
+    const mine = era, s = home(win), { w: W, h: H, u } = g;
+    if (s !== pages[cur]) await go(pages.indexOf(s));
+    if (mine !== era) return;
+    shown = p.id;
+    cut = queue.length > 0;
+    const [x, y, w, h] = skin.glass(...win.spot), k = H * .85 / h, wx = x + w / 2, wy = y + h / 2;
+    const tx = clamp(W * .56 - k * wx, W - k * W, 0), ty = clamp(H / 2 - k * wy, H - k * (H + g.out), k * g.out), cx = tx + k * wx, cy = ty + k * wy;
+    // 이름은 카드 왼쪽에, 왼쪽이 좁으면 오른쪽에
+    const left = cx > W * .4, wide = (left ? cx : W - cx) - k * w / 2 - 118 * u, card = renderStory({ ...p, name: '' }), say = div('say');
+    const place = (el, m) => Object.assign(el.style, { left: cx - k * w / 2 - m + 'px', top: cy - k * h / 2 - m + 'px', width: k * w + 2 * m + 'px', height: k * h + 2 * m + 'px' });
+    place(card, 0);
+    place(shade, 1570 * u);                                  // 창틀과 바로 곁(70)은 남기고 그 바깥부터 부드럽게 어두워진다(그늘 두께 1500 은 style.css)
+    for (const v of ['--dim', '--lift', '--flip']) card.style.setProperty(v, win.style.getPropertyValue(v));
+    card.querySelector('.bg').after(div('lamp'), div('lamp'));
+    say.append(Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('span'), { textContent: note }));
+    say.style.cssText = `${left ? 'right' : 'left'}:${(left ? W - cx : cx) + k * w / 2 + 58 * u}px;width:${wide}px;text-align:${left ? 'right' : 'left'};--s:${Math.min(88 * u, ...name.split('\n').map(l => wide / (l.length * .93 + .1)))}px`;
+    focus.replaceChildren(card, say);
+    s.el.classList.add('near');
+    const from = `translate(${wx - cx}px,${wy - cy}px) scale(${1 / k})`, to = `translate(${tx}px,${ty}px) scale(${k})`, drawn = [...card.querySelectorAll('.ink,.items')];
+    card.style.transform = from;                              // 창 위에 똑같이 겹쳐 둔 채 한 박자 쉬고 움직인다
+    say.style.opacity = 0;
+    await nap(50);
+    await ready();
+    if (mine !== era) return;
+    anim(shade, [{ opacity: 0 }, { opacity: 1 }], T.near);
+    anim(say, [{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 0, transform: 'translateY(24px)', offset: .6 }, { opacity: 1, transform: 'none' }], T.near * 1.35, 'ease-out');
+    if (PACE === 1) drawn.forEach(e => anim(e, [{ opacity: 1 }, { opacity: 0 }], 260, 'ease-in', { delay: T.near * .72 }));
+    await Promise.all([anim(build, [{ transform: 'none' }, { transform: to }], T.near), anim(card, [{ transform: from }, { transform: 'none' }], T.near)]);
+    if (mine !== era) return;
+    still(...drawn);
+    if (PACE === 1 && !cut) await Promise.race([replay(card, p), new Promise(r => { wake = r; })]);
+    if (mine === era && !cut && win.dataset.on) await hold(T.look);
+    if (mine !== era) return;
+    const t = queue.length ? T.back * .7 : T.back;
+    anim(shade, [{ opacity: 1 }, { opacity: 0 }], t);
+    anim(say, [{ opacity: 1 }, { opacity: 0 }], t * .3, 'ease-in');
+    if (!win.dataset.on) anim(card, [{ opacity: 1 }, { opacity: 0 }], t * .5, 'ease-in');
+    await Promise.all([anim(build, [{ transform: to }, { transform: 'none' }], t), anim(card, [{ transform: 'none' }, { transform: from }], t)]);
+    if (mine !== era) return;
+    s.el.classList.remove('near');
+    focus.replaceChildren();
+    shown = null;
+    still(build, shade);
   }
 
-  /* ---------- 새 글을 크게 보여 주기 ---------- */
-  async function arrivals() {
-    if (busy) return;
-    busy = true;
-    close();
-    clearTimeout(timer);
-    while (queue.length) {
-      const fast = queue.length > 4;                                  // 몰리면 빨리 넘긴다
-      const { id } = queue.shift(), p = store.all().find(x => x.id === id);
-      if (p?.st !== 'on') continue;
-      const card = renderStory(p);
-      $('.big').replaceChildren(card);
-      $('.say').textContent = '';
-      $('.say').append(Object.assign(document.createElement('b'), { textContent: p.name }), ' 님이 방금 남겼어요');
-      spot.classList.add('on');
-      card.animate([{ transform: 'translateY(60%) scale(.5) rotate(7deg)', opacity: 0 }, { transform: 'translateY(-2%) scale(1.02) rotate(-.6deg)', opacity: 1, offset: .75 }, { transform: 'none' }], { duration: calm ? 0 : 720, easing: 'cubic-bezier(.2,.8,.3,1)' });
-      await (fast ? wait(900) : replay(card, p, calm));
-      await wait(fast ? 500 : queue.length > 2 ? 900 : queue.length ? 1800 : 3600);
-      const old = sheets.querySelector(`[data-id="${p.id}"]`);      // 확인을 기다리며 자리만 잡고 있던 글
-      const el = old ? tile(p) : append(p);
-      old?.replaceWith(el);
-      el.style.visibility = 'hidden';
-      go(pages.findIndex(g => g.el.contains(el)), true);
-      const a = card.getBoundingClientRect(), b = el.getBoundingClientRect();
-      spot.classList.remove('on');
-      await card.animate([{ transform: 'none' }, { transform: `translate(${b.x + b.width / 2 - a.x - a.width / 2}px,${b.y + b.height / 2 - a.y - a.height / 2}px) scale(${b.width / a.width})` }], { duration: calm ? 0 : 760, easing: 'cubic-bezier(.6,0,.15,1)', fill: 'forwards' }).finished;
-      el.style.visibility = '';
-      $('.big').replaceChildren();
-      if (queue.length) await wait(350);
-    }
-    busy = false;
-    arm(LANDED);
+  /* ---------- 새 글 ---------- */
+  async function arrive() {
+    const mine = era, many = queue.length > 3;                // 몰리면 창부터 잇달아 켜고, 크게 보여 주는 것은 나중에 차례로
+    do {
+      const p = get(queue.shift()), was = p && wins().find(w => w.dataset.id === p.id);
+      if (p?.st !== 'on' || was?.dataset.on) continue;
+      const win = was ?? empty();
+      await go(pages.indexOf(home(win)));
+      if (mine !== era) return;
+      enter(win, p);
+      const on = flick(win);
+      if (many) { fresh.push(p.id); await nap(T.burst); } else { await on; if (mine === era) await near(win, p, p.name, '님이 방금 켰어요'); }
+      if (mine !== era) return;
+    } while (many && queue.length);
+    if (many) await nap(T.lamp);
   }
 
-  /* ---------- 눌러서 크게 보기(← → 로 앞뒤) ---------- */
-  function look(id) {
-    if (busy) return;
-    const p = store.all().find(x => x.id === id);
-    if (!p || p.st !== 'on') return;
-    open = id;
-    $('.say').textContent = '';
-    $('.big').replaceChildren(renderStory(p));
-    spot.classList.add('on');
-    clearTimeout(timer);
-    bars.getAnimations({ subtree: true }).forEach(a => a.cancel());
-    timer = setTimeout(close, 15000);
+  /* ---------- 아직 글이 없을 때: 본보기 창이 켜졌다 꺼진다 ---------- */
+  let turn = 0;
+  async function demo() {
+    const mine = era, s = pages[0], win = s.wins[s.order[turn % s.order.length]], p = { ...FAN[turn % FAN.length], id: 'demo', name: '', st: 'on' };
+    await hold(T.dark);
+    if (queue.length || want || mine !== era) return;
+    turn++;
+    enter(win, p);
+    await flick(win);
+    if (mine === era) await near(win, p, '첫 번째 창에\n불을 켜 주세요', '지금 보이는 것은 본보기예요');
+    if (mine !== era) return;
+    await anim(win.querySelector('.story'), [{ opacity: 1 }, { opacity: 0 }], 500, 'ease-in');
+    if (mine !== era) return;
+    leave(win);
+    paint(s);
   }
-  function close() {
-    if (!open) return;
-    open = null;
-    spot.classList.remove('on');
-    $('.big').replaceChildren();
-    arm();
+
+  /* ---------- 하루 내내 도는 차례 ---------- */
+  const when = at => { const d = new Date(at), h = d.getHours(); return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}시 ${d.getMinutes()}분에 켜진 창`; };
+  let tour = 0;                                               // 돌던 층. 새 글을 보여 주러 건너뛰어도 잊지 않는다
+  async function onward() {
+    if (pages.length < 2) return;
+    do tour = (tour + 1) % pages.length; while (tour === cur);
+    await go(tour);
   }
-  spot.onclick = close;
+  async function run() {
+    let n = 0;                                                // 이 층에서 크게 보여 준 수
+    for (;;) {
+      const mine = era, busy = () => queue.length || want || step || mine !== era;
+      if (!pages.length) { await hold(500); continue; }
+      if (queue.length) {                                       // 새 글이 켜진 층은 잠깐만 더 보여 주고 돌던 차례로 돌아간다
+        await arrive();
+        if (!busy()) await hold(T.wide * .6);
+        if (!busy()) { n = 0; await onward(); }
+        continue;
+      }
+      if (want) { const win = want, p = get(win.dataset.id); want = null; if (p?.st === 'on' && home(win)) await near(win, p, p.name, when(p.at)); continue; }
+      if (step) { const d = step; step = n = 0; await go(tour = (cur + d + pages.length) % pages.length, d < 0); continue; }
+      const here = pages[cur].wins.filter(w => w.dataset.on);
+      if (!here.length && pages.length === 1) { await demo(); continue; }
+      await hold(T.wide);
+      if (busy()) continue;
+      // 한꺼번에 켜져서 아직 크게 못 보여 준 글이 먼저, 그다음은 이 층에서 가장 덜 보여 준 글
+      const late = fresh.shift(), win = late ? wins().find(w => w.dataset.id === late) : here.map(w => [seen.get(w.dataset.id) ?? 0, Math.random(), w]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]?.[2], p = win && get(win.dataset.id);
+      if (p?.st === 'on') { seen.set(p.id, (seen.get(p.id) ?? 0) + 1); await near(win, p, p.name, when(p.at)); }
+      if (busy() || pages.length < 2 || ++n < (pages.length < 4 ? 3 : pages.length < 9 ? 2 : 1)) continue;
+      await hold(T.wide * .6);
+      if (busy()) continue;
+      n = 0;
+      await onward();
+    }
+  }
+
+  /* ---------- 받은 것 · 누르는 것 ---------- */
+  focus.onclick = nudge;
   addEventListener('keydown', e => {
-    const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-    if (e.key === 'Escape') return close();
-    if (!d || busy || /INPUT|TEXTAREA/.test(e.target.tagName) || e.target.isContentEditable) return;
-    if (!open) return go((cur + d + pages.length) % pages.length);
-    const on = shown().filter(p => p.st === 'on'), i = on.findIndex(p => p.id === open);
-    look(on[(i + d + on.length) % on.length].id);
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (d && pages.length > 1) step = d;
+    if (d || e.key === 'Escape') nudge();
   });
-
   let soon = 0;
   store.on((type, p) => {
     if (type === 'set') return head();
     if (type === 'line' || type === 'denied') return line();
-    if (type === 'old' || type === 'ready') { clearTimeout(soon); soon = setTimeout(build, 60); return; }
-    if (p.st === 'on') { queue.push(p); arrivals(); } else if (type === 'new' && p.st === 'wait') { append(p); arm(); } else if (type === 'change') build();
+    if (type === 'old' || type === 'ready') { clearTimeout(soon); soon = setTimeout(() => skin && fill(), 60); return; }
+    if (!skin) return;
+    if (p.st === 'on') { queue.push(p.id); return nudge(); }
+    const win = wins().find(w => w.dataset.id === p.id);
+    if (p.st === 'wait') { if (!win) enter(empty(), p); } else if (win) { leave(win); if (home(win) === pages[cur]) paint(pages[cur]); tally(); if (shown === p.id) nudge(); }
   });
   line();
-  new ResizeObserver(layout).observe(root);
-  return { go, get pages() { return pages.length; }, get cur() { return cur; } };
+  head();
+  mountCredits($('.roll'));
+  mountSnow($('.snow'));
+  let later = 0;
+  new ResizeObserver(() => { clearTimeout(later); later = setTimeout(layout, skin ? 250 : 0); }).observe(root);
+  run();
 }

@@ -379,8 +379,8 @@ export function mountWrite(root, { fan = [], send, room = '' }) {
     await new Promise(r => setTimeout(r, 480));
     jot();
     $('.mini').replaceChildren(renderStory(post));
-    $('.d1').textContent = r.st === 'wait' ? '잘 받았어요' : '앞 화면에 올라갔어요';
-    $('.d2').textContent = r.st === 'wait' ? '확인이 끝나면 앞 화면에 나와요' : '앞을 보면 내 글이 크게 나와요';
+    $('.d1').textContent = r.st === 'wait' ? '잘 받았어요' : '창에 불이 켜졌어요';
+    $('.d2').textContent = r.st === 'wait' ? '확인이 끝나면 앞 화면 창에 불이 켜져요' : '앞을 보면 내 글이 크게 나와요';
     S = null;
     show('done');
   });

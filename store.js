@@ -32,7 +32,7 @@ export async function send({ id, no, name, bg, ink, items }) {
 const posts = new Map(), subs = new Set();
 const tell = (type, post) => subs.forEach(f => f(type, post));
 export const store = {
-  hold: false, title: '', online: true,
+  hold: false, title: '', credits: '', online: true,
   all: () => [...posts.values()].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)),
   on(f) { subs.add(f); },
   put(p, how) {
@@ -51,7 +51,7 @@ export const store = {
     return !!r.ok;
   },
   async set(v) {
-    const r = await rpc('guest_set', { p_pin: pin, p_title: v.title ?? null, p_hold: v.hold ?? null }).catch(() => ({}));
+    const r = await rpc('guest_set', { p_pin: pin, p_title: v.title ?? null, p_hold: v.hold ?? null, p_credits: v.credits ?? null }).catch(() => ({}));
     if (r.ok) { Object.assign(this, v); tell('set'); }
     return !!r.ok;
   },
@@ -72,13 +72,14 @@ function read(v) {
 
 // 앞에서 받은 번호 뒤로 바뀐 것만 받는다. 끊기면 기다리는 시간을 늘려 가며 다시 잇는다.
 export function watch(every) {
-  let v = 0, live = false, pause = every;
+  let v = 0, cv = null, live = false, pause = every;
   (async function loop() {
     let more = false;
     try {
-      const r = pin ? await rpc('guest_check', { p_pin: pin, p_since: v }) : await rpc('guest_wall', { p_since: v });
+      const r = pin ? await rpc('guest_check', { p_pin: pin, p_since: v, p_cv: cv }) : await rpc('guest_wall', { p_since: v, p_cv: cv });
       if (!r || r.ok === false) return tell('denied');
       if (r.title !== store.title || r.hold !== store.hold) { store.title = r.title; store.hold = r.hold; tell('set'); }
+      if (r.credits !== undefined) { cv = r.cv; store.credits = r.credits; tell('set'); }
       for (const p of r.posts) { v = Math.max(v, p.v); try { store.put(read(p), live ? 'new' : 'old'); } catch { /* 꼴이 다른 글은 건너뛴다 */ } }
       more = r.posts.length >= 40;
       if (!more && !live) { live = true; tell('ready'); }

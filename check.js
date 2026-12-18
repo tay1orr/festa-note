@@ -1,12 +1,17 @@
 // 확인하는 화면: 누가 무엇을 썼는지 학번과 함께 보고, 이상한 글은 앞 화면에서 바로 내린다.
 import { renderStory } from './story.js';
 import { ready, store, watch } from './store.js';
+import { readCredits } from './credits.js';
 
 export function mountCheck(root) {
   root.className = 'check';
   root.innerHTML = `
     <div class="ctop"><h1>확인하는 화면</h1><label class="sw"><input type="checkbox" id="c-hold"><i></i>확인한 글만 보이기</label></div>
     <form class="ct"><label for="c-title">앞 화면 제목</label><input id="c-title" maxlength="24" autocomplete="off"><button>바꾸기</button></form>
+    <details class="cc"><summary>앞 화면에 올라가는 명단<span></span></summary><form>
+      <textarea rows="9" spellcheck="false" aria-label="명단" placeholder="컴파일러(코딩반)&#10;김하늘&#10;이서준&#10;&#10;AI융합탐구반&#10;박지우"></textarea>
+      <p>첫 줄에 반 이름, 그 아래에 이름을 적어 주세요. 반과 반 사이는 한 줄 띄웁니다. 엑셀에서 붙여 넣어도 되고, 학번은 저절로 빠집니다.</p>
+      <button>명단 바꾸기</button></form></details>
     <p class="state">불러오는 중이에요</p>
     <div class="clist"></div>`;
   const $ = s => root.querySelector(s), list = $('.clist'), cards = new Map();
@@ -38,7 +43,7 @@ export function mountCheck(root) {
   }
   store.on((type, p) => {
     if (type === 'denied') return say('확인 암호가 맞지 않아요. 여는 파일의 QR로 다시 들어와 주세요', true);
-    if (type === 'set') { $('#c-hold').checked = store.hold; if (document.activeElement !== $('#c-title')) $('#c-title').value = store.title; return; }
+    if (type === 'set') { $('#c-hold').checked = store.hold; if (document.activeElement !== $('#c-title')) $('#c-title').value = store.title; names(); return; }
     if (p) {
       const el = card(p), was = cards.get(p.id);
       was ? was.replaceWith(el) : list.prepend(el);      // 새 글이 맨 앞
@@ -47,6 +52,19 @@ export function mountCheck(root) {
     count();
   });
   $('#c-hold').onchange = async e => { const on = e.target.checked; if (!await store.set({ hold: on })) { e.target.checked = !on; failed(); } };
+  // 명단: 고치는 중이면 건드리지 않는다
+  const area = $('.cc textarea'), names = () => {
+    $('.cc summary span').textContent = readCredits(store.credits).map(b => `${b.tag} ${b.names.length}명`).join(' · ') || '아직 없음';
+    if (document.activeElement !== area) area.value = store.credits;
+  };
+  $('.cc form').onsubmit = async e => {
+    e.preventDefault();
+    const b = $('.cc button'), credits = area.value.split('\n').map(l => l.replace(/\d{4,}/g, ' ').replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    area.blur();
+    b.disabled = true;
+    if (await store.set({ credits })) { say('앞 화면 명단을 바꿨어요'); setTimeout(count, 2500); } else failed();
+    b.disabled = false;
+  };
   $('.ct').onsubmit = async e => {
     e.preventDefault();
     const title = $('#c-title').value.trim();
